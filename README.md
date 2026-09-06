@@ -1,324 +1,388 @@
-# Omathematic Backgrounds
+# omathematic-backgrounds
 
-A clone of Omarchy's `omarchy.background` service with one addition: any
-wallpaper whose file name contains `omathematic` is not shown as a picture. It
-is drawn live, as a mathematical figure that listens to whatever the machine is
-playing and takes its colours from the active theme.
+An animated mathematical wallpaper for [Omarchy](https://omarchy.org). A figure —
+a vibrating surface of wires, a wireframe turning in space, a corridor flown down — drawn live
+on every screen, in the colours of whatever theme is active, moving to whatever the machine is
+playing. It is one Omarchy shell plugin: the background service that draws it, and a bar widget
+to pick a figure and tune it.
 
-Three motifs, each with its own renderer, its own parameters and its own
-formulas. A motif's parameters mean nothing outside it -- "rows" is a count of
-wires and says nothing about a figure made of straight segments -- so each
-keeps its own section of the settings and switching leaves the other alone.
+![A wave field in the ristretto theme](preview.png)
 
-    waves   a surface of wires, hidden against itself
-            membrane, ripples, rose, quasicrystal, zone plate, saddle
+*The wave field, `membrane` formula, in the ristretto theme.*
 
-    lines   straight segments drawing a figure in space
-            mystify, lattice, tesseract, ruled surface, curve stitching
+It is not a video and it is not a loop. Every figure is a formula evaluated on the GPU at each
+frame, and the formulas are chosen so that they never repeat: the wave field is a sum of a
+drum's normal modes at mutually irrational frequencies, which drifts through configurations
+forever without coming back to one. And it costs nothing while nobody is looking at it: under
+a fullscreen window every screen freezes on its last frame, and when the last screen is covered
+the clock, the shader and the sound capture all stop.
 
-    tunnel  a corridor flown down, bending as it goes
-            pipe, corridor, honeycomb, fluted, helix
+## Screenshots
 
-Everything else about the background — the picker, the crossfade on theme
-change, double-click to switch — is upstream's and untouched.
+![The wave glyph in the bar](docs/screenshots/bar.png)
 
-## The figure
+*The glyph in the bar. Left-click opens the panel; right-click pauses and resumes the
+animation without opening anything.*
 
-The wallpaper is an infinite elastic sheet caught mid-vibration. A sheet's
-motion is a sum of its normal modes, so that is exactly what is drawn:
+![The panel: transport, the three motifs, the formulas, the figure's sliders and the sound and colour controls](docs/screenshots/panel.png)
 
-    W(u, v) = SUM_j  c_j . sin(p_j.PI.u) . cos(q_j.PI.d),     d = (v + 1) / 2
+*The panel: play/pause, a new figure, the three motifs, the current motif's formulas, its own
+sliders, and the sound and colour settings shared by all of them.*
 
-`(p_j, q_j)` are the mode numbers of a rectangular membrane, twelve of them,
-ordered by eigenfrequency:
+![The panel before the wallpaper is set up](docs/screenshots/not-set-up.png)
 
-    (1,0) (1,1) (2,0) (2,1) (2,2) (3,0) (3,1) (3,2) (4,0) (4,1) (5,0) (6,0)
+*What the panel shows right after `omarchy plugin add`: what is missing, and one button that
+sets it all up.*
 
-Mode `j` oscillates at `sqrt(p^2 + q^2)`, which is the real eigenfrequency of a
-drum. Those square roots are mutually irrational, so the superposition is
-quasiperiodic: it drifts through configurations forever without repeating one.
-That is the whole reason the wallpaper never looks looped.
+## The figures
 
-Sound enters where physics puts it. Band `j` of the spectrum excites mode `j`,
-so bass swells the long wavelengths and treble ripples the short ones — the
-same correspondence Chladni found by bowing a sand-covered plate in 1787. With
-nothing playing, each mode keeps a resting excitation that falls off as
-`(p^2+q^2)^(-3/4)`, the way a struck surface holds most of its energy low.
+Three motifs, each with its own renderer, its own parameters and its own formulas. A motif's
+parameters mean nothing outside it — "wires" is a count of wires and says nothing about a figure
+made of straight segments — so each keeps its own section of the settings, and switching leaves
+the others alone.
 
-**Ripples** — circular waves spreading from four seeded points:
+**waves** — a surface of wires, hidden against itself, the way the classic plotter drawings
+of the 1970s hid their lines.
 
-    W = SUM_i [ a_i.cos(k_i.r_i) + b_i.sin(k_i.r_i) ],    r_i = |P - P_i|
+| formula | what it is |
+|---|---|
+| `membrane` | the normal modes of a rectangular drum, twelve of them, at their real eigenfrequencies |
+| `ripples` | circular waves from four points, interfering |
+| `rose` | Bessel rings times angular petals: a round drum's modes |
+| `quasicrystal` | five plane waves: ordered everywhere, periodic nowhere |
+| `zone` | a hologram of a single point, rings crowding outward |
+| `saddle` | the hyperbolic paraboloid, curved yet ruled |
 
-`a_i` and `b_i` are two coefficients oscillating at different eigenfrequencies,
-so their resultant phase drifts and the rings travel outward.
+**lines** — straight segments drawing a figure in space.
 
-**Rose** — a circular drum, angular modes times a radial profile:
+| formula | what it is |
+|---|---|
+| `mystify` | polygons tumbling in a box, trailing their past selves |
+| `lattice` | a wireframe grid turning in space |
+| `tesseract` | a hypercube's four-dimensional shadow |
+| `hyperboloid` | a ruled surface: straight lines sweeping a curved shape |
+| `stitch` | curve stitching: chords of a square, tangent to a parabola |
 
-    W = J(k.r) . SUM_m c_m.cos(m.theta)  +  SUM_n c_n . J(n.k.r)
+**tunnel** — a corridor flown down, bending as it goes.
 
-`J` is the asymptotic form of the Bessel function J_0 — a cosine falling as
-1/sqrt(r) — which is the radial profile of a round membrane's modes, without
-the Bessel machinery. The `cos(m.theta)` terms turn concentric rings into
-petals.
+| formula | what it is |
+|---|---|
+| `round` | a round bore, rings and ribs, banking as it runs |
+| `square` | a square section: the one that reads as architecture |
+| `hex` | a hexagonal shaft |
+| `fluted` | six flutes down the wall, like a column bored through |
+| `spiral` | the ribs wind as they recede, and the whole thing turns |
 
-**Quasicrystal** — five plane waves, evenly spread in direction:
+Each formula sets its figure up when you pick it — camera angle, density, speed — because each
+one reads best from its own setup. The sliders take it from there. `seed` fixes the figure
+within its family: a new seed is a new figure of the same kind, and the same seed always draws
+the same one.
 
-    W = SUM_j c_j . cos(k.(P . n_j) + phi_j),    n_j at angle j.PI/5
+## How it works
 
-Five-fold symmetry cannot tile the plane, so the interference is aperiodic:
-ordered everywhere and periodic nowhere. It is the construction that projects
-to a Penrose tiling.
+The plugin is a copy of Omarchy's own background service with one addition: a wallpaper whose
+file name contains `omathematic` is not shown as a picture. It is drawn live. Everything else
+about the background — the picker, the crossfade on theme change, double-click to switch — is
+upstream's and untouched, and any other image works exactly as before.
 
-Each field wants its own camera. A rectangular sheet reads best seen almost
-edge-on; the circular fields need a higher angle or their rings project to
-invisible slivers. Switching formula from the bar or the CLI moves the camera
-with it.
+So the figure is *selectable* like any wallpaper. The set-up step renders one still frame,
+`omathematic.png`, into each theme's background directory, in that theme's colours; that file
+is what the picker shows as a thumbnail, what a theme change crossfades onto, and what the
+service recognises and replaces with the live figure. A theme hook re-renders it whenever the
+theme changes, so the still and the figure are always in the same colours.
 
-`seed` fixes the modal phases. Change it and you get a different figure from
-the same family; the same seed always draws the same one.
+While the plugin is enabled it stands in for `omarchy.background`, the way a plugin made with
+`omarchy plugin clone` does; disabling or removing it gives the built-in service back. Nothing
+in Omarchy is edited to make that happen.
 
-## Cost
+The bar widget and the terminal command edit one file,
+`~/.config/omarchy/omathematic-backgrounds.json`, and the service watches it, so every change
+lands on screen as it is made. No restart, no IPC.
 
-Measured on this machine (three screens: 2560x1440 twice, 1920x1080), against
-the same wallpaper held still:
+## Requirements
 
-    compositing three screens at 30 Hz   +2.5 % of a core   +13.4 W
-    the field's own drawing               +0.3 % of a core   + 8.3 W
+An Omarchy 4.x installation, whose shell (Quickshell on Qt 6) is what runs the plugin. Beyond
+what Omarchy already has — Python 3, `jq`, the Qt `qml` runtime — it needs one package:
 
-The first line is what *any* animated wallpaper costs here; it buys nothing to
-optimise, only to draw fewer frames (`fps`). The second is this shader, after:
+- **`cava`**, from the official repositories: the spectrum analyser that turns what the machine
+  is playing into the motion of the figure. Without it the wallpaper still runs, on its resting
+  motion alone.
 
-  - **Two passes.** A wire's position depends only on the column it crosses,
-    never on the row, so evaluating the field per pixel computed the same
-    numbers 1440 times over. wires.frag now does it once per column into a
-    texture; field.frag reads it back. The formula runs 1440x less.
-  - **A tight band.** wires.frag also writes each column's exact top and
-    bottom. A bound derived from the coefficients has to assume every mode
-    peaks at once, which covers nearly the whole screen; the exact one lets
-    most pixels skip the wire loop. This halved the drawing cost.
-  - **The rasteriser's own derivative.** `dFdx` gives a wire's slope for one
-    instruction, replacing the two extra height evaluations a finite
-    difference needs.
-  - **No transcendentals in the inner loop.** The per-wire hash is an
-    integer-free bit mixer; a single `sin()` in there cost more than
-    everything else the pass does.
+`install.sh` installs it with `omarchy-pkg-add`, which is plain `pacman`; that is the only step
+that asks for `sudo`, and it is skipped when the package is already there. Nothing comes from
+the AUR and nothing is downloaded from anywhere else.
 
-The rest of the cost is not in the shader at all, and this is the part worth
-saying plainly: **a wallpaper's real expense is the work it does while nobody
-is looking at it.** Everything below hangs off one question, asked once for the
-whole shell -- is there a screen that can still see the figure?
+To edit a shader you also need `qt6-shadertools` (for `qsb`) and, to compare renders,
+`imagemagick`, which Omarchy ships. Neither is needed to run the wallpaper.
 
-  - **Nothing is drawn under a fullscreen window.** Hyprland publishes
-    `hasFullscreen` per workspace, so each screen's figure freezes on its own,
-    holding its last frame. Frozen, it costs what a still image costs: 0.08 %
-    of a core, which is the same as `paused`.
-  - **Nothing is *computed* when no screen is left.** One clock serves every
-    screen, and it stops when the last one is covered or the wallpaper is
-    paused.
-  - **Nothing is *listened to* either.** cava, the capture and the audio timer
-    all stop with it -- verified: pause the wallpaper with music playing and
-    the cava process is gone. This used to keep four capture streams open on a
-    figure nobody could see.
-  - **Only the motif on screen exists.** The other two are not built, so they
-    hold no shader, no texture and no memory.
-  - **The audio outputs are watched, not polled.** Which outputs are playing
-    used to be re-read every two seconds, forever: three processes spawned
-    eighteen hundred times an hour to be told nothing had changed. One
-    `pactl subscribe` sleeps on a socket instead. Counted over the same
-    half-minute on the same desktop, the shell went from 90 process spawns to
-    52 -- and the 52 are the rest of the machine, not this. It also answers
-    sooner than the poll did: a track starting anywhere reaches the figure in
-    about a quarter of a second rather than up to two.
+## Install
 
-None of that shows up in the figure of merit above, because that figure is
-measured while the wallpaper is being looked at. It shows up in the fourteen
-hours a day it is not.
+This repository is an Omarchy shell plugin. Add it the way you add any other:
 
-The `tunnel` motif is cheaper still, and for a reason worth stating. Every
-other figure here works out where something *is* and then asks which pixels it
-covers, which is why they need a geometry pass and a loop. A tunnel is the one
-figure where the question inverts in closed form: given a pixel, the wall it
-looks at is at depth `bore / r` and at the angle of the pixel itself. So there
-is no first pass, no texture, no loop over segments -- a divide, an `atan` and
-a grid. It costs less than the wave field and much less than the line figures,
-and its perspective is not an approximation of the real thing, it *is* the real
-thing.
+```
+omarchy plugin add https://github.com/fer2d2/omathematic-backgrounds.git --enable
+```
 
-## Precision
+That clones it into `~/.config/omarchy/plugins/io.github.fer2d2.omathematic-backgrounds/`,
+validates the manifest, puts the wave glyph in your bar and loads the background service. The
+service is now drawing your backgrounds — but nothing has changed on screen, because no
+background named `omathematic` exists yet. Open the panel behind the glyph: it says what is
+missing and offers **Set up omathematic-backgrounds**. Press it, or run the same script by hand:
 
-Only the twelve coefficients `c_j` cross into the shader, and for the tunnel
-only phases already wrapped into their own period. Both are evaluated in
-double precision in `FigureDriver`, so the shader never sees a large `t` and
-nothing drifts however long the session runs. The one figure that does hand a
-shader the clock itself is `lines`, and a float32 still resolves it finer than
-a frame after three days of uninterrupted animation. Inside the shader, `sin(p.PI.u)`
-for `p = 1..6` comes from a single `sin`/`cos` by angle addition, so a wire
-costs about three transcendentals however many modes it carries.
+```
+~/.config/omarchy/plugins/io.github.fer2d2.omathematic-backgrounds/install.sh
+```
 
-## Files
+The button opens it in a floating terminal. Either way, if `cava` is missing it asks for a
+`sudo` password once, at the start; everything after that — the commands, the hook, a still
+frame for every installed theme, selecting the wallpaper — runs unattended and takes a few
+seconds. If you want it to run with no terminal interaction at all, pre-authorise sudo first:
 
-    tunnel.frag(.qsb)    the tunnel, in one pass and no geometry at all
-    Tunnel.qml           one tunnel per screen
-    field.frag(.qsb)     the wave renderer, pass two
-    wires.frag(.qsb)     the wave formulas, pass one
-    lines.frag(.qsb)     the segment renderer, pass two
-    segments.frag(.qsb)  the segment figures, pass one
-    LineField.qml        one line figure per screen
-    Field.qml            one field per screen
-    FigureDriver.qml     the clock, and everything that changes with it
-    modal.js             the modes, their spectrum and their coefficients
-    settings.js          every knob, its default and its hard limit
-    palette.js           which of a theme's colours the figure is drawn in
-    SpectrumSource.qml   picks the outputs to listen to, combines them
-    CavaReader.qml       one cava instance, bound to one output
-    ThemePalette.qml     watches the active theme, and reads palette.js
-    WaveSettings.qml     watches the settings file, and reads settings.js
-    Background.qml       upstream's service, plus the hook
-    render/Still.qml.in  the picker's still frame, drawn by the above
+```
+sudo -v && ~/.config/omarchy/plugins/io.github.fer2d2.omathematic-backgrounds/install.sh
+```
 
-The bar control lives in its own plugin, `fernando.omathematic-control`.
+**Do not run it with `sudo`.** Everything it writes goes under your own home directory, and
+`install.sh` refuses outright if it detects `EUID == 0`. Run it as yourself.
+
+When it finishes the figure is your background. Left-click the glyph to pick another one.
+
+### Where it sits in the bar
+
+`omarchy plugin add --enable` asks which section to put the glyph in; the manifest suggests
+`right`. Move it later with `omarchy bar move io.github.fer2d2.omathematic-backgrounds --section left`.
+
+### What the installer touches
+
+Everything `install.sh` does, so you can judge it before pressing the button:
+
+- runs the plugin's tests, and stops if they fail;
+- installs `cava` with `omarchy-pkg-add` if it is missing — the one `sudo` prompt is for this;
+- links `~/.local/bin/omathematic` and `~/.local/bin/omathematic-render` to the commands in
+  the checkout (symlinks, not copies, so an update is live at once);
+- links `~/.config/omarchy/hooks/theme-set.d/10-omathematic-backgrounds` to the theme hook
+  in the checkout;
+- renders `~/.config/omarchy/backgrounds/<theme>/omathematic.png` for every installed theme;
+- selects that still as the current theme's background with `omarchy-theme-bg-set`, unless the
+  figure is already showing.
+
+Nothing is written outside your home directory except the package. It does not edit
+`shell.json`, `hyprland.conf`, any theme, or any file it did not create. The settings file
+`~/.config/omarchy/omathematic-backgrounds.json` is written the first time you change a
+setting, and not before.
+
+### Update
+
+```
+omarchy plugin update io.github.fer2d2.omathematic-backgrounds
+omarchy restart shell
+```
+
+The first command fast-forwards the checkout and shows you the diff first. The commands and the
+hook run from that checkout, so they are current the moment the update lands; the service and
+the widget are not — the shell does not re-create a plugin that is already running — which is
+what the restart is for. If the release notes say a shader or the still renderer changed, run
+`omathematic render --all` afterwards so the thumbnails match.
+
+### Developing on it
+
+Clone it wherever you like and run `./install.sh` from there: the commands and the hook then
+run from *that* checkout, and the script tells you so. The service and the widget only come
+from a checkout in the plugin directory, which `omarchy plugin add file:///path/to/your/clone --enable`
+will make for you. That gives you two checkouts, so keep them at the same commit.
+
+Editing the QML needs `omarchy restart shell`: the shell hot-reloads plugin code but does not
+re-create a running service or a widget already in the bar. Editing `settings.js` or the
+settings file does not; both are re-read live.
+
+`omathematic-render` will draw any settings, any theme and any size to any file, which makes a
+shader change answerable rather than arguable:
+
+```
+omathematic-render nord --out /tmp/before.png --size 1280x720 --settings /tmp/figure.json
+```
+
+Render before and after, and compare with `magick compare`. Every shader change in this
+plugin's history has been held to that standard: pixel-identical across all sixteen figures and
+a spread of seeds, or the difference is the point of the change and is looked at.
 
 Rebuilding a shader after editing it:
 
-    /usr/lib/qt6/bin/qsb --glsl "100es,300es,320es,120,150" --hlsl 50 --msl 12 \
-      -o field.frag.qsb field.frag
+```
+/usr/lib/qt6/bin/qsb --glsl "100es,300es,320es,120,150" --hlsl 50 --msl 12 \
+  -o field.frag.qsb field.frag
+```
 
-The GLSL ES profiles are not optional: Qt runs on OpenGL ES here, and a package
+The GLSL ES profiles are not optional: Qt runs on OpenGL ES on some machines, and a package
 without them loads silently as a blank surface.
 
-## One clock, and one copy of everything else
+## The panel
 
-Two things in here used to exist twice, and both went wrong in the same way.
+Left-click the glyph. From the top:
 
-Every screen used to keep its own clock. That was three sets of identical
-arithmetic for one answer, and worse than wasteful: a screen stopped under a
-fullscreen window restarted from where it had stopped while its neighbours had
-moved on, so three monitors drifted permanently out of step and showed three
-different moments of the same figure. `FigureDriver` is one clock for the whole
-shell. The renderers pull from it on its frame signal instead of binding to it,
-which is also what lets a covered screen stop pulling and freeze exactly where
-it was.
+- **Play / Pause**, **New figure** (a new seed), **Reset** (every default).
+- **Figure**: the three motifs.
+- **Formula**: the current motif's formulas. Picking one also sets the figure up for it.
+- **Shape**: the current motif's own sliders — relief, wires, depth span, perspective, speed
+  and idle energy for the wave field; figures, points, trail, size and draw-on for the line
+  figures; width, rings, ribs, bend, twist and roll for the tunnel.
+- **Sound & colour**: which outputs to listen to, sound drive and punch, colour drift and span,
+  the background dim and the frame rate — the settings shared by every motif.
 
-The still frame in the picker used to be drawn by its own copy of the shader
-wiring. Then the wave field moved to two passes and that copy went on rendering
-with one, and every theme's thumbnail -- which is also the image a crossfade
-lands on -- quietly became an empty gradient and stayed that way. It is now
-drawn by instantiating the wallpaper's own `Field`, `LineField` or `Tunnel`, at
-the figure's opening moment, with the settings and the theme handed in as text.
-It holds no formula, no shader and no colour of its own, so there is nothing
-left in it that can drift.
+Right-click the glyph to pause or resume without opening anything. The bar glyph switches to a
+pause mark while stopped.
 
-For the same reason every number is written down once, in `settings.js`: the
-defaults, the hard limits, and the preset each formula sets its figure up with.
-The `omathematic` command reads them out of that file rather than keeping a
-table, and so does the bar panel -- the two plugins cannot be modules of each
-other, but they sit side by side in the same directory and are useless apart,
-so the panel imports `../fernando.omathematic-backgrounds/settings.js` and is a
-hard dependency in the open rather than a copy free to drift. What is left in
-the panel's own `Settings.js` is the two things that are genuinely its own:
-wording written for a panel rather than a terminal, and how far each slider
-sweeps, which is a matter of taste and deliberately narrower than what the
-renderer would tolerate.
+The panel is capped at about five hundred points and scrolls past that. Three motifs, their
+formulas and fourteen sliders come to more than a screen is tall, and a panel that long covers
+the desktop it is there to adjust.
 
-The panel therefore resolves a setting through the same `num`/`str`/`flag` the
-shell resolves it through, limits included, so a slider reads back the number
-the wallpaper is actually drawing with rather than the number in the file.
+## Settings and the command
 
-## Themes it can be drawn on
+`~/.config/omarchy/omathematic-backgrounds.json`, re-read the instant it changes. Shared settings
+sit at the top level; each motif's parameters live in its own section. Every default and every
+limit lives once, in `settings.js`, and the command reads them from there rather than keeping
+a table of its own.
 
-The figure is light laid over the theme's background, which works until the
-background is already light -- a white surface on a white ground is a blank
-wallpaper, which is what the light themes used to render. Above a mid
-luminance the figure is laid on as shadow instead: the same palette colour,
-darkened, mixed in by how much ink there is. Every dark theme comes out of this
-bit for bit unchanged, which was checked rather than assumed.
+```
+omathematic figures            # the motifs and their formulas
+omathematic formula tesseract  # switch figure, and set it up for that formula
+omathematic set relief 0.4     # applies immediately, to the right section
+omathematic pause | play       # stop and start the animation
+omathematic seed               # a new figure
+omathematic outputs            # audio outputs, and which are playing
+omathematic spectrum           # what the sound is actually doing to the figure
+omathematic render [theme]     # redraw the still frame the picker shows
+omathematic select             # make the figure the current theme's background
+omathematic status             # what install.sh has put in place, what is missing
+omathematic reset
+```
 
-## Checking a change to a shader
+A value out of range is held to what the renderer can honour, and the command says so; a
+value of the wrong type is refused and nothing is written. The shell is as forgiving as ever
+about the file itself — a missing key, a wrong type or a corrupt file leaves a working
+wallpaper — but a person at a prompt is told.
 
-`omathematic-render` will draw any settings, any theme and any size to any
-file, which makes a shader change answerable rather than arguable:
-
-    omathematic-render miasma --out /tmp/before.png --size 1280x720 \
-      --settings /tmp/figure.json
-
-Render before and after, and compare. Every shader change in this plugin's
-history since has been held to the same standard: it is either pixel-identical
-across all sixteen figures and a spread of seeds, or the difference is the
-point of the change and is looked at.
-
-## Settings
-
-`~/.config/omarchy/omathematic-backgrounds.json`, re-read the instant it
-changes — no restart. Shared settings sit at the top level; each motif's
-parameters live in its own section.
-
-    omathematic figures            # the motifs and their formulas
-    omathematic formula tesseract  # switch figure, and set it up
-    omathematic set relief 0.4     # applies immediately, to the right layer
-    omathematic pause | play       # stop and start the animation
-    omathematic seed               # a new figure
-    omathematic outputs            # audio outputs, and which are playing
-    omathematic render [theme]     # redraw the still frame the picker shows
-    omathematic reset
-
-A value that is out of range is refused rather than written: `set` holds a
-number to what the renderer can actually honour and says so. The shell is as
-forgiving as it ever was about the file itself -- a missing key, a wrong type
-or a corrupt file leaves a working wallpaper -- but a person at a prompt is
-told.
-
-Or from the bar: the wave glyph opens a panel with the formulas, the audio
-source and every slider. Right-clicking the glyph draws a new figure.
-
-Colours follow the active theme by default: the gradient runs from the theme's
-`magenta` to its `blue`, over its `background` darkened by `dim`. Set
-`palette` to anything else and the explicit `background` / `left` / `right`
-hex values are used instead.
-
-Editing the QML itself still needs `omarchy restart shell` — the shell
-hot-reloads plugin code but does not re-create running services.
+Colours follow the active theme by default: the gradient runs from the theme's `magenta` to its
+`blue`, over its `background` darkened by `dim`. Set `palette` to anything else and the
+explicit `background` / `left` / `right` hex values are used instead. On a light theme the
+figure is laid on as shadow rather than light, so it does not vanish into a white ground.
 
 ## Sound
 
-Requires cava (`omarchy pkg add cava`). Without it, or with `audio` set to 0,
-the field runs on its resting excitation alone.
+With `cava` installed and `audio` above zero, band `j` of the spectrum excites mode `j` of the
+figure: bass swells the long wavelengths and treble ripples the short ones, which is the
+correspondence Chladni found by bowing a sand-covered plate in 1787. With nothing playing, each
+mode keeps a resting motion that falls off with its frequency, the way a struck surface holds
+most of its energy low.
 
-What the sound drives is a needle, not a level. Two things follow from that.
+What the sound drives is a needle, not a level. It is added to a mode, never multiplied into
+it, so a beat is never gated by whatever phase the mode happens to be passing through. And it
+is measured against the band's own recent average (`audioPunch`) rather than against zero:
+while music plays a band's level is nearly a constant, and a constant push makes the surface
+large and leaves it large, which reads as loudness, not rhythm. The excess over its own
+average is the attack, and `audioDecay` is the release.
 
-The sound is added to a mode, never multiplied into it. A mode's resting motion
-is an amplitude times its own slow oscillation, five to thirty seconds a cycle;
-put the sound inside that amplitude and every beat is gated by whatever phase
-the mode is passing through, so about half of them land on a zero crossing and
-do nothing at all. Outside the carrier, each mode is a needle: its own standing
-pattern, its height following its own band.
+```
+omathematic spectrum        # the bands, next to the resting motion they compete with
+```
 
-And it is measured against the band's own recent normal rather than against
-zero -- `audioPunch`, 0.8 by default. While music plays a band's level is
-nearly a constant, and a constant push makes the surface large and leaves it
-large; what you see is loudness, not rhythm. The excess over its own average is
-the attack, which is also what a struck membrane actually answers to.
-`audioDecay` is the release: at the default 0.22 a needle is back down within a
-tenth of a second, so beats at 120 stay separate.
+If the sound seems to do nothing however loud the music, lower `rest` rather than raising
+`audio`: the ratio it prints is what you can see.
 
-    omathematic spectrum        # what the sound is really doing to the figure
+A machine has more than one output — a headset that splits game audio from chat, a second card
+— so in the default `all` mode every output that is actually playing is captured at once, one
+`cava` per output, combined by taking the loudest. The list is not polled: PipeWire says when an
+output changes state, so a track starting anywhere reaches the wallpaper within about a quarter
+of a second. Idle outputs are left alone on purpose, since opening a monitor stream keeps a
+wireless headset awake. Set `audioSource` to `default`, or to one node name from
+`omathematic outputs`, to pin it to a single device.
 
-prints both, next to the resting excitation they compete with. If the ratio is
-below about 1, the sound is a ripple on a surface already moving that much and
-you will not see it however loud the music is -- lower `rest` rather than
-raising `audio`, which only makes the loud parts overflow.
+None of it runs unless a figure is being drawn: pause the wallpaper, or cover every screen with
+a fullscreen window, and the captures close with it.
 
-A machine has more than one output — this one has four, and a headset that
-splits game audio from chat — so listening to a single device misses whatever
-is playing on the others. In the default `all` mode every output that is
-actually carrying audio is captured at once, one cava per output, and the bands
-are combined by taking the loudest. The list is not polled: PipeWire says when
-an output changes state, so a track starting anywhere reaches the wallpaper
-within about a quarter of a second.
+## Cost
 
-Idle outputs are left alone on purpose: opening a monitor stream keeps the
-device awake, which matters for a wireless headset, and there is nothing to
-hear on a suspended sink. Set `audioSource` to `default`, or to one node name
-from `omathematic outputs`, to pin it to a single device instead.
+Measured on one machine with three screens (2560×1440 twice, 1920×1080), against the same
+wallpaper held still:
 
-And none of it runs unless a figure is being drawn. Pause the wallpaper, or
-cover every screen with a fullscreen window, and the captures close with it.
+```
+compositing three screens at 30 Hz   +2.5 % of a core   +13.4 W
+the figure's own drawing              +0.3 % of a core   + 8.3 W
+```
+
+The first line is what *any* animated wallpaper costs; the only way to lower it is to draw
+fewer frames (`fps`). The second is the shader, after the work that keeps it small: the wave
+field evaluates each column once into a texture and reads it back per pixel, the rasteriser's
+own derivative gives a wire's slope, and the inner loop has no transcendentals in it. The
+tunnel is cheaper still, because it is the one figure where the question inverts in closed
+form: given a pixel, the wall it looks at is at depth `bore / r` and at the angle of the pixel
+itself, so there is no geometry pass at all.
+
+The rest of the cost is not in the shader, and this is the part worth saying plainly: **a
+wallpaper's real expense is the work it does while nobody is looking at it.** So nothing is
+drawn under a fullscreen window (each screen freezes on its last frame, which costs what a
+still image costs), nothing is *computed* when the last screen is covered or the wallpaper is
+paused (one clock serves every screen, and it stops), and nothing is *listened to* either —
+`cava`, the capture and the audio timer stop with it. Only the motif on screen is built; the
+other two hold no shader, no texture and no memory.
+
+## Troubleshooting
+
+**The wallpaper is a plain image, or a flat gradient.** Run `omathematic status`. It lists
+each piece the set-up puts in place and what is missing; the panel shows the same and offers
+to fix it. If everything is there and the still shows instead of the live figure, the plugin
+may not be enabled: `omarchy plugin list`, then `omarchy plugin enable io.github.fer2d2.omathematic-backgrounds`.
+
+**The picker's thumbnail is blank, or a theme change left the wrong colours.** The still
+frame for that theme did not render or is stale: `omathematic render` (the current theme) or
+`omathematic render --all`.
+
+**The figure does not react to sound.** `omathematic outputs` shows which outputs are playing;
+in `all` mode only outputs that are `RUNNING` are captured, so a silent machine reaches the
+wallpaper as silence, by design. `omathematic spectrum` shows what the bands are doing against
+the resting motion; if the ratio is below about 1, lower `rest`.
+
+**`omathematic: command not found`.** `~/.local/bin` is not on your `PATH`. The panel and the
+theme hook do not need it to be; a terminal does. Omarchy's default shell configuration puts it
+there.
+
+**The wallpaper is frozen.** Either it is paused (the bar glyph shows a pause mark;
+right-click it), or a fullscreen window is open on that screen, which freezes the figure on
+purpose.
+
+## Uninstall
+
+Two steps, in this order. First the set-up — from the panel's **Uninstall
+omathematic-backgrounds** button, or by hand:
+
+```
+~/.config/omarchy/plugins/io.github.fer2d2.omathematic-backgrounds/uninstall.sh
+```
+
+The first thing it does, before removing a single file, is put an ordinary background of the
+current theme back. Everything after that removes the still frames, the theme hook and the two
+commands. Your settings at `~/.config/omarchy/omathematic-backgrounds.json` are left in place in
+case you set it up again, and `cava` stays installed (`pacman -Rns cava` removes it).
+
+Then the plugin:
+
+```
+omarchy plugin remove io.github.fer2d2.omathematic-backgrounds
+```
+
+which also gives Omarchy's own background service back. If you remove the plugin first, the
+stills, the hook and the two dangling symlinks are left behind; finish with
+`git clone https://github.com/fer2d2/omathematic-backgrounds.git /tmp/omathematic-backgrounds && /tmp/omathematic-backgrounds/uninstall.sh`.
+
+## License and dependencies
+
+omathematic-backgrounds is released under the MIT License (see `LICENSE`). It runs, but does
+not bundle or link, two things with licenses of their own:
+
+- [cava](https://github.com/karlstav/cava), the console audio visualiser (MIT), which it runs
+  as a separate process to read the spectrum;
+- the Omarchy shell, built on [Quickshell](https://quickshell.org) and Qt 6, which is what
+  loads and draws it.
+
+`Background.qml` began as a copy of Omarchy's `omarchy.background` service (MIT) and keeps its
+picker, crossfade and theme handling.
