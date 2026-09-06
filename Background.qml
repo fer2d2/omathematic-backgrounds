@@ -92,6 +92,9 @@ Item {
 
   function setBackground(path, instant) {
     transitionBackground("", path, path, instant, false)
+    // A background set from outside (the theme hook, the picker, the CLI)
+    // may follow a theme change that arrived without colours; re-read them.
+    wavePalette.reload()
   }
 
   function transitionBackground(fromPath, path, finalPath, instant, force) {
@@ -132,6 +135,9 @@ Item {
     if (pendingThemeVersion < 0) return
     pendingThemeFallbackTimer.stop()
     Color.loadColors(pendingColorsRaw)
+    // The figure's own palette, from the same text: the file it watches is
+    // being replaced at this very moment (see ThemePalette).
+    wavePalette.load(pendingColorsRaw)
     // Color.loadShell also refreshes Style so the type scale flips with the
     // background reveal instead of waiting for a separate reload path.
     Color.loadShell(pendingShellRaw)
