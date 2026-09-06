@@ -156,7 +156,8 @@ docs/next.md  docs/superpowers/{specs,plans}/
 ```
 
 `tests/test_cli.py` runs the CLI under a temporary `HOME` and checks the
-`status --json` shape, that `set` refuses an out-of-range value, and that the
+`status --json` shape, that `set` holds a number to the renderer's limit and
+refuses a wrong type, and that the
 renderer resolves the checkout from a symlinked path. `install.sh` runs the
 tests first, as omacaster's does.
 

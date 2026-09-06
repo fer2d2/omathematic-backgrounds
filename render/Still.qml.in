@@ -1,8 +1,8 @@
 import QtQuick
 import QtQuick.Window
-import "../" as Fig
-import "../settings.js" as Config
-import "../palette.js" as Palette
+import "@PLUGIN_URL@/" as Fig
+import "@PLUGIN_URL@/settings.js" as Config
+import "@PLUGIN_URL@/palette.js" as Palette
 
 // The still frame that stands in for the live wallpaper: the picker's
 // thumbnail, and the image a crossfade lands on.

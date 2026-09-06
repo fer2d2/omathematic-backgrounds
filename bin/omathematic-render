@@ -23,7 +23,9 @@ file only says which theme and where to put the result.
 import json, os, subprocess, sys, tempfile, zlib
 
 HOME = os.path.expanduser("~")
-PLUGIN = f"{HOME}/.config/omarchy/plugins/fernando.omathematic-backgrounds"
+# The checkout this command belongs to, from its own real path (see the note
+# in bin/omathematic): the renderers it draws with are the ones beside it.
+PLUGIN = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 TEMPLATE = f"{PLUGIN}/render/Still.qml.in"
 CONFIG = f"{HOME}/.config/omarchy/omathematic-backgrounds.json"
 BGDIR = f"{HOME}/.config/omarchy/backgrounds"
@@ -91,6 +93,34 @@ def looks_drawn(path):
     return pixels / packed < 400.0
 
 
+def scratch_dir():
+    """Where the generated QML goes: never the checkout. The shell watches
+    the plugin directory and reloads the plugin for every file that appears
+    in it, so a frame drawn from a scratch file in render/ cost a plugin
+    reload per theme change."""
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    return runtime if runtime and os.path.isdir(runtime) else tempfile.gettempdir()
+
+
+def scratch_qml(template_path, size, out, settings_text, colors_text):
+    """The template with everything filled in. Its imports become absolute
+    file URLs into this checkout, which is what lets it live anywhere.
+
+    json.dumps is a JavaScript string literal, which is what the template
+    wants: the settings and the theme cross over as text and are parsed by
+    the wallpaper's own code on the other side."""
+    text = read(template_path)
+    if not text:
+        return ""
+    for key, value in (("@PLUGIN_URL@", "file://" + PLUGIN),
+                       ("@W@", str(size[0])), ("@H@", str(size[1])),
+                       ("@OUT@", out),
+                       ("@SETTINGS@", json.dumps(settings_text)),
+                       ("@COLORS@", json.dumps(colors_text))):
+        text = text.replace(key, value)
+    return text
+
+
 def render(slug, out=None, size=SIZE, config=None):
     colors = theme_colors_path(slug)
     if not colors:
@@ -107,25 +137,16 @@ def render(slug, out=None, size=SIZE, config=None):
     # half-written PNG -- "libpng error: Read Error", and a wallpaper with a
     # hole in it until something touches the file again. os.replace on the same
     # directory is atomic, so the shell only ever sees a whole frame.
-    draft = f"{out}.new-{os.getpid()}"
+    # The draft keeps the .png suffix: saveToFile chooses the format from
+    # it, and a name ending in a pid writes nothing at all.
+    draft = os.path.join(os.path.dirname(out), f".{os.path.basename(out)}.new-{os.getpid()}.png")
 
-    text = read(TEMPLATE)
+    text = scratch_qml(TEMPLATE, size, draft, read(config or CONFIG, "{}"), read(colors))
     if not text:
         print(f"omathematic-render: missing {TEMPLATE}", file=sys.stderr)
         return False
 
-    # json.dumps is a JavaScript string literal, which is what the template
-    # wants: the settings and the theme cross over as text and are parsed by
-    # the wallpaper's own code on the other side.
-    for key, value in (("@W@", str(size[0])), ("@H@", str(size[1])),
-                       ("@OUT@", draft),
-                       ("@SETTINGS@", json.dumps(read(config or CONFIG, "{}"))),
-                       ("@COLORS@", json.dumps(read(colors)))):
-        text = text.replace(key, value)
-
-    # The generated file must sit where the template did, so its relative
-    # imports still resolve.
-    tmp = tempfile.NamedTemporaryFile("w", dir=f"{PLUGIN}/render",
+    tmp = tempfile.NamedTemporaryFile("w", dir=scratch_dir(), prefix="omathematic-",
                                       suffix=".qml", delete=False)
     tmp.write(text)
     tmp.close()

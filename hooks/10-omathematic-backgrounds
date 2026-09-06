@@ -16,7 +16,9 @@ THEME="${1:-$(cat "$HOME/.local/state/omarchy/current/theme.name" 2>/dev/null ||
 [[ -n $THEME ]] || exit 0
 
 CONFIG="$HOME/.config/omarchy/omathematic-backgrounds.json"
-RENDER="$HOME/.local/bin/omathematic-render"
+# The renderer of the checkout this hook is linked from, so a development
+# clone and the plugin directory each run their own.
+RENDER="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../bin/omathematic-render"
 TARGET="$HOME/.config/omarchy/backgrounds/$THEME/omathematic.png"
 
 [[ -x $RENDER ]] || exit 0

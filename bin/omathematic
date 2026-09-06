@@ -10,10 +10,15 @@ a motif, because a motif's parameters mean nothing outside it: "rows" is a
 count of wires and says nothing about a figure made of straight segments.
 `set` puts a key wherever it belongs.
 """
-import json, os, random, re, subprocess, sys, time
+import json, os, random, re, shutil, subprocess, sys, time
 
 HOME = os.path.expanduser("~")
-PLUGIN = f"{HOME}/.config/omarchy/plugins/fernando.omathematic-backgrounds"
+# The checkout this command belongs to, found from its own real path: the
+# same file runs from the plugin directory, from a development clone and
+# through the symlink install.sh puts in ~/.local/bin, and in every case the
+# settings.js it must read is the one beside it.
+PLUGIN = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+PLUGIN_ID = "io.github.fer2d2.omathematic-backgrounds"
 CONFIG = f"{HOME}/.config/omarchy/omathematic-backgrounds.json"
 
 
@@ -28,7 +33,8 @@ def catalogue():
     taken out of it.
     """
     try:
-        src = open(f"{PLUGIN}/settings.js").read()
+        with open(f"{PLUGIN}/settings.js") as fh:
+            src = fh.read()
     except OSError as exc:
         sys.exit(f"omathematic: cannot read settings.js ({exc})")
 
@@ -363,6 +369,78 @@ def coerce(key, text, default):
     return text, ""
 
 
+# ---------------------------------------------------------------- set-up state
+
+def current_theme():
+    try:
+        return open(f"{HOME}/.local/state/omarchy/current/theme.name").read().strip()
+    except OSError:
+        return ""
+
+
+def still_path(theme):
+    return f"{HOME}/.config/omarchy/backgrounds/{theme}/omathematic.png"
+
+
+def points_here(link, target):
+    """Is `link` a symlink (or file) that resolves to `target` in this checkout?"""
+    try:
+        return os.path.realpath(link) == os.path.realpath(target) and os.path.exists(link)
+    except OSError:
+        return False
+
+
+def status_report():
+    """Each piece install.sh puts in place, and whether it is there.
+
+    The panel reads this to decide between its set-up state and its controls;
+    `omathematic status` prints it for a person. `ready` is everything the
+    wallpaper needs to be drawn and kept selectable; `selected` is whether it
+    is the background on screen right now, which is the user's choice and
+    does not count against `ready`.
+    """
+    theme = current_theme()
+    try:
+        current = os.readlink(f"{HOME}/.local/state/omarchy/current/background")
+    except OSError:
+        current = ""
+    report = {
+        "plugin_dir": PLUGIN,
+        "theme": theme,
+        "cava": shutil.which("cava") is not None,
+        "launcher": points_here(f"{HOME}/.local/bin/omathematic", f"{PLUGIN}/bin/omathematic"),
+        "renderer": points_here(f"{HOME}/.local/bin/omathematic-render",
+                                f"{PLUGIN}/bin/omathematic-render"),
+        "hook": points_here(f"{HOME}/.config/omarchy/hooks/theme-set.d/10-omathematic-backgrounds",
+                            f"{PLUGIN}/hooks/10-omathematic-backgrounds"),
+        "still": bool(theme) and os.path.isfile(still_path(theme)),
+        "selected": "omathematic" in os.path.basename(current),
+    }
+    report["ready"] = all(report[k] for k in ("cava", "launcher", "renderer", "hook", "still"))
+    return report
+
+
+def select_wallpaper():
+    """Make the figure the background of the current theme, rendering the
+    still first if the theme has none yet."""
+    theme = current_theme()
+    if not theme:
+        print("omathematic: no theme is active", file=sys.stderr)
+        return 1
+    still = still_path(theme)
+    if not os.path.isfile(still):
+        proc = subprocess.run([f"{PLUGIN}/bin/omathematic-render", theme])
+        if proc.returncode != 0 or not os.path.isfile(still):
+            return 1
+    proc = subprocess.run(["omarchy-theme-bg-set", still],
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if proc.returncode != 0:
+        print("omathematic: omarchy-theme-bg-set failed", file=sys.stderr)
+        return 1
+    print(f"background = {still}")
+    return 0
+
+
 def usage():
     print(__doc__.strip())
     print("""
@@ -379,6 +457,8 @@ Usage: omathematic <command>
   outputs              List the audio outputs, and which are playing
   spectrum [secs]      Watch what the sound actually does to the figure
   render [theme]       Re-render the still frame the picker shows
+  select               Make the figure the current theme's background
+  status [--json]      What install.sh has put in place, and what is missing
   reset                Restore every default
   edit                 Open the settings file in $EDITOR""")
 
@@ -514,7 +594,25 @@ def main(argv):
         return spectrum(secs, None if pinned in ("all", "default") else pinned)
 
     elif cmd == "render":
-        os.execvp("omathematic-render", ["omathematic-render"] + argv[1:])
+        os.execv(f"{PLUGIN}/bin/omathematic-render", ["omathematic-render"] + argv[1:])
+
+    elif cmd == "select":
+        return select_wallpaper()
+
+    elif cmd == "status":
+        report = status_report()
+        if "--json" in argv[1:]:
+            print(json.dumps(report))
+            return 0
+        names = {"cava": "cava (the spectrum)", "launcher": "omathematic on PATH",
+                 "renderer": "omathematic-render on PATH", "hook": "theme-set hook",
+                 "still": f"still frame for '{report['theme'] or '?'}'",
+                 "selected": "selected as the background"}
+        for key, label in names.items():
+            print(f"  {'ok     ' if report[key] else 'missing'}  {label}")
+        print("ready" if report["ready"] else
+              f"not set up -- run {PLUGIN}/install.sh, or press the button in the panel")
+        return 0 if report["ready"] else 1
 
     elif cmd == "reset":
         if os.path.exists(CONFIG):
