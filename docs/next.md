@@ -41,7 +41,7 @@ the clearest picture of what a ruled surface is.
     modal.js          LINE_FORMULAS index, and segmentCount()
     settings.js       PRESETS: how the formula sets its figure up
     bin/omathematic   one line: what to call it in a terminal
-    Settings.js       one line: what to call it in the panel
+    catalogue.js      one line: what to call it in the panel
 
 Only the first two are the figure. The last three are its name in three places
 and carry no numbers between them: the preset lives once, in settings.js, and
@@ -57,7 +57,7 @@ which will also tell you if it came out blank -- a `lines` figure with `reveal`
 set is empty at t = 0, which is why a figure now starts just short of the end
 of its first draw-on cycle rather than at nothing.
 
-Rebuild the shader afterwards; the GLSL ES profiles are not optional:
+Rebuild the shader afterwards (`qsb` is in `qt6-shadertools`); the GLSL ES profiles are not optional:
 
     /usr/lib/qt6/bin/qsb --glsl "100es,300es,320es,120,150" --hlsl 50 --msl 12 \
       -o segments.frag.qsb segments.frag

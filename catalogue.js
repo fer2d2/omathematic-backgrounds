@@ -2,13 +2,13 @@
 
 // What the panel calls things, and how far each slider goes.
 //
-// Nothing with a number the wallpaper reads lives here. The defaults, the hard
-// limits and the preset a formula sets its figure up with are all in the
-// background plugin's settings.js, which is the file the shell itself reads;
-// Panel.qml imports it directly. What is left here is the two things that are
+// Nothing with a number the wallpaper reads lives here. The defaults, the
+// hard limits and the preset a formula sets its figure up with are all in
+// settings.js, which is the file the background service itself reads;
+// Panel.qml imports both. What is left here is the two things that are
 // genuinely the panel's own: wording written for a panel rather than a
-// terminal, and the range a slider sweeps -- which is a matter of taste and is
-// deliberately narrower than what the renderer would tolerate.
+// terminal, and the range a slider sweeps -- which is a matter of taste and
+// is deliberately narrower than what the renderer would tolerate.
 //
 // The order of MOTIFS and of each formula list is the order they appear in.
 
