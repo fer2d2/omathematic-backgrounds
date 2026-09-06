@@ -1,0 +1,536 @@
+#!/usr/bin/env python3
+"""Read and adjust the animated wallpaper.
+
+Every change lands immediately: the shell watches the settings file, so
+nothing needs restarting.
+
+The settings are in two layers. Shared ones -- sound, colour, frame rate,
+pause -- are true of the wallpaper whatever it is drawing. The rest belong to
+a motif, because a motif's parameters mean nothing outside it: "rows" is a
+count of wires and says nothing about a figure made of straight segments.
+`set` puts a key wherever it belongs.
+"""
+import json, os, random, re, subprocess, sys, time
+
+HOME = os.path.expanduser("~")
+PLUGIN = f"{HOME}/.config/omarchy/plugins/fernando.omathematic-backgrounds"
+CONFIG = f"{HOME}/.config/omarchy/omathematic-backgrounds.json"
+
+
+def catalogue():
+    """The defaults, the limits and the presets, read out of settings.js.
+
+    They are not written here as well. The shell resolves every setting through
+    that file, so a second copy of the numbers is a second copy that can drift
+    from it -- and one of those, in the still renderer, is what left every
+    theme's thumbnail blank for a day. The tables there are quoted-key
+    JavaScript object literals with comments, which is JSON with two things
+    taken out of it.
+    """
+    try:
+        src = open(f"{PLUGIN}/settings.js").read()
+    except OSError as exc:
+        sys.exit(f"omathematic: cannot read settings.js ({exc})")
+
+    def block(name):
+        i = src.index(f"var {name} = ")
+        j = src.index("{", i)
+        depth = 0
+        for k in range(j, len(src)):
+            depth += 1 if src[k] == "{" else (-1 if src[k] == "}" else 0)
+            if depth == 0:
+                text = src[j:k + 1]
+                break
+        text = re.sub(r"//[^\n]*", "", text)       # comments
+        text = re.sub(r",(\s*[}\]])", r"\1", text)  # trailing commas
+        return json.loads(text)
+
+    try:
+        return block("SHARED"), block("MOTIFS"), block("LIMITS"), block("PRESETS")
+    except (ValueError, KeyError) as exc:
+        sys.exit(f"omathematic: settings.js is not readable as data ({exc})")
+
+
+SHARED, MOTIF_DEFAULTS, LIMITS, PRESETS = catalogue()
+
+# What each formula is. Only the wording lives here -- it is written for a
+# terminal, and the bar panel writes its own for a panel. Everything with a
+# number in it comes from settings.js above.
+MOTIFS = {
+    "waves": {
+        "blurb": "A surface of wires, hidden against itself",
+        "formulas": {
+            "membrane":     "Normal modes of a rectangular drum",
+            "ripples":      "Circular waves from four points, interfering",
+            "rose":         "Bessel rings times angular petals",
+            "quasicrystal": "Five plane waves: ordered everywhere, periodic nowhere",
+            "zone":         "A hologram of a single point: rings crowding outward",
+            "saddle":       "The hyperbolic paraboloid, curved yet ruled",
+        },
+    },
+    "lines": {
+        "blurb": "Straight segments drawing a figure in space",
+        "formulas": {
+            "mystify":     "Polygons tumbling in a box, trailing their past selves",
+            "lattice":     "A wireframe grid turning in space",
+            "tesseract":   "A hypercube's four-dimensional shadow",
+            "hyperboloid": "A ruled surface: straight lines sweeping a curved shape",
+            "stitch":      "Curve stitching: chords of a square, tangent to a parabola",
+        },
+    },
+    "tunnel": {
+        "blurb": "A corridor flown down, bending as it goes",
+        "formulas": {
+            "round":  "A round bore, rings and ribs, banking as it runs",
+            "square": "A square section: the one that reads as architecture",
+            "hex":    "A hexagonal shaft",
+            "fluted": "Six flutes down the wall, like a column bored through",
+            "spiral": "The ribs wind as they recede, and the whole thing turns",
+        },
+    },
+}
+
+for _name, _m in MOTIFS.items():
+    _m["defaults"] = MOTIF_DEFAULTS[_name]
+    _m["presets"] = PRESETS[_name]
+
+
+# The twelve modes, exactly as modal.js orders them. Duplicated rather than
+# shared because the shell reads JS and this reads Python, and the numbers are
+# short enough that a generator would cost more than it saved.
+MODE_P = [1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 5, 6]
+MODE_Q = [0, 1, 0, 1, 2, 0, 1, 2, 0, 1, 0, 0]
+
+
+def spectrum(seconds=12.0, source=None):
+    """Watch what the spectrum actually delivers, and what it does to the figure.
+
+    Runs cava exactly as the wallpaper runs it, on whichever outputs are
+    carrying audio, and prints the bands next to the resting excitation they
+    are competing with. If the right-hand column is small, the sound is being
+    drowned by `rest`, not lost on the way in.
+    """
+    import math, signal, tempfile
+
+    d = load()
+    waves = d.get("waves", dict(MOTIFS["waves"]["defaults"]))
+    audio_gain = d.get("audio", SHARED["audio"])
+    rest_level = waves.get("rest", 3.0)
+
+    if source:
+        sources = [source]
+    else:
+        out = subprocess.run(["bash", "-c",
+            "pactl list short sources 2>/dev/null | "
+            "awk -F'\t' '$2 ~ /\\.monitor$/ {n=split($0,f,\"\t\"); "
+            "if (f[n] ~ /RUNNING/) print $2}'"], capture_output=True, text=True)
+        sources = [l for l in out.stdout.split() if l]
+
+    if not sources:
+        print("omathematic: no output is carrying audio right now.\n"
+              "Play something and try again -- in `all` mode only outputs that\n"
+              "are RUNNING are captured, so a silent machine reaches the\n"
+              "wallpaper as silence, by design.", file=sys.stderr)
+        print("\nOutputs:", file=sys.stderr)
+        subprocess.run(["bash", "-c",
+            "pactl list short sources 2>/dev/null | "
+            "awk -F'\t' '$2 ~ /\\.monitor$/ {n=split($0,f,\"\t\"); "
+            "printf \"  %-58s %s\\n\", $2, f[n]}'"])
+        return 1
+
+    cfg = ("[general]\nmode = normal\nframerate = 30\nbars = 16\n"
+           "autosens = 1\nlower_cutoff_freq = 40\nhigher_cutoff_freq = 14000\n"
+           "[input]\nmethod = pipewire\nsource = %s\n"
+           "[output]\nmethod = raw\nraw_target = /dev/stdout\n"
+           "data_format = ascii\nascii_max_range = 1000\nchannels = mono\n"
+           "[smoothing]\nnoise_reduction = 45\n")
+
+    print(f"listening to {len(sources)} output(s) for {seconds:.0f}s "
+          f"(audio = {audio_gain}, rest = {rest_level})\n")
+
+    procs = []
+    for src in sources:
+        fh = tempfile.NamedTemporaryFile("w", suffix=".conf", delete=False)
+        fh.write(cfg % src); fh.close()
+        procs.append((subprocess.Popen(["cava", "-p", fh.name],
+                                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                       text=True), fh.name))
+
+    peak = [0.0] * 16
+    total_b = [0.0] * 16
+    total_sq = [0.0] * 16
+    # The same ballistics SpectrumSource runs: a slow average to measure
+    # against, then straight up on the transient and slowly back down.
+    avg = [0.0] * 16
+    needle = [0.0] * 16
+    pk_pulse = [0.0] * 16
+    total_p = [0.0] * 16
+    latest = [0.0] * 16
+    frames = 0
+    t0 = time.time()
+    try:
+        import select
+        streams = {p.stdout: p for p, _ in procs}
+        while time.time() - t0 < seconds:
+            ready, _, _ = select.select(list(streams), [], [], 0.2)
+            for st in ready:
+                line = st.readline()
+                if not line:
+                    continue
+                parts = line.strip().rstrip(";").split(";")
+                if len(parts) < 16:
+                    continue
+                frames += 1
+                for i in range(16):
+                    try:
+                        v = max(0.0, min(1.0, float(parts[i]) / 1000.0))
+                    except ValueError:
+                        v = 0.0
+                    latest[i] = max(latest[i], v)
+                    peak[i] = max(peak[i], v)
+                    total_b[i] += v
+                    total_sq[i] += v * v
+
+                    avg[i] += (v - avg[i]) * 0.02
+                    pu = max(0.0, (v - avg[i]) / max(1.0 - avg[i], 0.2))
+                    rel = d.get("audioDecay", SHARED["audioDecay"])
+                    needle[i] = pu if pu > needle[i] else needle[i] + (pu - needle[i]) * rel
+                    pk_pulse[i] = max(pk_pulse[i], needle[i])
+                    total_p[i] += needle[i]
+            if frames and time.time() - t0 > 0.5:
+                # Overwriting one line is only meaningful on a terminal; down a
+                # pipe it would emit a few hundred of them.
+                if sys.stdout.isatty():
+                    bar = "".join("  .:-=+*#%@"[min(9, int(v * 9.99))] for v in latest)
+                    print(f"\r  [{bar}]  peak {max(latest):.2f}", end="", flush=True)
+                latest = [0.0] * 16
+    finally:
+        for p, path in procs:
+            p.send_signal(signal.SIGTERM)
+            try: p.wait(timeout=2)
+            except Exception: p.kill()
+            try: os.unlink(path)
+            except Exception: pass
+
+    print("\n")
+    if not frames:
+        print("omathematic: cava produced no frames.", file=sys.stderr)
+        return 1
+
+    raw = [(MODE_P[j] ** 2 + MODE_Q[j] ** 2) ** -0.75 for j in range(12)]
+    total = sum(raw)
+    mean = [total_b[j] / frames for j in range(16)]
+    sd = [max(0.0, total_sq[j] / frames - mean[j] ** 2) ** 0.5 for j in range(16)]
+
+    punch = d.get("audioPunch", SHARED["audioPunch"])
+    mean_p = [total_p[j] / frames for j in range(16)]
+
+    print(f"  {'mode':>6s} {'level':>12s}   {'needle':>13s}   {'swell':>6s} "
+          f"{'rest':>6s} {'ratio':>6s}")
+    print(f"  {'':>6s} {'mean':>5s} {'peak':>6s}   {'mean':>6s} {'peak':>6s}")
+    for j in range(12):
+        rest_j = raw[j] / total
+        # 0.775 is the mean of the breathing factor, 0.55 + 0.45.sin
+        at_rest = rest_level * rest_j * 0.775
+        g = (MODE_P[j] ** 2 + MODE_Q[j] ** 2) ** -0.35
+        # What the figure actually gets, with `punch` mixing the two.
+        drive_mean = mean[j] + (mean_p[j] - mean[j]) * punch
+        drive_peak = peak[j] + (pk_pulse[j] - peak[j]) * punch
+        swell = audio_gain * g * drive_peak
+        ratio = swell / at_rest if at_rest else float("inf")
+        print(f"  ({MODE_P[j]},{MODE_Q[j]})  {mean[j]:5.2f} {peak[j]:6.2f}   "
+              f"{mean_p[j]:6.2f} {pk_pulse[j]:6.2f}   {swell:6.2f} "
+              f"{at_rest:6.2f} {ratio:5.1f}x")
+
+    mm, mp = sum(mean[:12]) / 12, sum(mean_p[:12]) / 12
+    print(f"\n  punch = {punch}. Level sits at {mm:.2f} of its travel while music"
+          f" plays;\n  the needle rests at {mp:.2f} and jumps from there, which is"
+          f" what a\n  meter has to do to read as one.")
+    print("\n  `swell` is the peak displacement the sound adds to a mode, against\n"
+          "  `rest`, how far that mode already moves on its own.")
+    return 0
+
+
+def defaults():
+    d = dict(SHARED)
+    for name, m in MOTIFS.items():
+        d[name] = dict(m["defaults"])
+    return d
+
+
+def migrate(parsed):
+    """Files written before motifs existed are flat, with the formula under
+    "effect". The shell reads those into the new shape rather than resetting
+    them, and so must this: the first thing this tool writes carries a "motif"
+    key, and after that the shell stops migrating -- so a CLI that had not
+    migrated first would quietly throw the old settings away.
+    """
+    if "motif" in parsed or "waves" in parsed:
+        return parsed
+    out, waves = {}, {}
+    for k, v in parsed.items():
+        if k == "effect":
+            waves["formula"] = v
+        elif k in SHARED:
+            out[k] = v
+        elif k in MOTIF_DEFAULTS["waves"]:
+            waves[k] = v
+    out["motif"] = "waves"
+    out["waves"] = waves
+    return out
+
+
+def load():
+    """The settings, in the shape the rest of this expects.
+
+    A file that is missing, unparseable or simply not an object reads as the
+    defaults, and a motif section that is not an object is replaced by its own.
+    The shell is this forgiving about the file and the tool that edits it has
+    to be at least as forgiving, or a stray keystroke in `omathematic edit`
+    turns every later command into a traceback.
+    """
+    d = defaults()
+    try:
+        with open(CONFIG) as fh:
+            parsed = json.load(fh)
+    except (OSError, ValueError):
+        return d
+    if not isinstance(parsed, dict):
+        return d
+    parsed = migrate(parsed)
+    for k, v in parsed.items():
+        if k in MOTIFS:
+            if isinstance(v, dict):
+                d[k].update(v)
+        else:
+            d[k] = v
+    return d
+
+
+def save(d):
+    os.makedirs(os.path.dirname(CONFIG), exist_ok=True)
+    tmp = CONFIG + ".tmp"
+    with open(tmp, "w") as fh:
+        json.dump(d, fh, indent=2)
+        fh.write("\n")
+    os.replace(tmp, CONFIG)
+
+
+def motif_of(d):
+    m = d.get("motif", "waves")
+    return m if m in MOTIFS else "waves"
+
+
+TRUE = ("true", "yes", "on", "1")
+FALSE = ("false", "no", "off", "0")
+
+
+def coerce(key, text, default):
+    """One typed value, or a message saying why not.
+
+    The shell ignores a setting whose type is wrong and falls back to the
+    default, silently -- which is the right thing for it to do with a file it
+    did not write, and the wrong thing to do to someone at a prompt. So `set`
+    checks the type here and says so, and holds a number to the range the
+    renderer can actually honour instead of writing one it cannot.
+    """
+    if isinstance(default, bool):
+        low = text.strip().lower()
+        if low in TRUE:
+            return True, ""
+        if low in FALSE:
+            return False, ""
+        return None, f"'{key}' is true or false, not '{text}'"
+
+    if isinstance(default, (int, float)):
+        try:
+            v = float(text)
+        except ValueError:
+            return None, f"'{key}' is a number, not '{text}'"
+        if v != v or v in (float("inf"), float("-inf")):
+            return None, f"'{key}' is a number, not '{text}'"
+        lo, hi = LIMITS.get(key, (None, None))
+        if lo is not None:
+            clamped = min(hi, max(lo, v))
+            if clamped != v:
+                print(f"omathematic: {key} held to {clamped:g} "
+                      f"(the renderer takes {lo:g} to {hi:g})", file=sys.stderr)
+                v = clamped
+        if isinstance(default, int) and float(v).is_integer():
+            return int(v), ""
+        return v, ""
+
+    return text, ""
+
+
+def usage():
+    print(__doc__.strip())
+    print("""
+Usage: omathematic <command>
+
+  show                 Print the current settings
+  figures              List the motifs and their formulas
+  motif [name]         Show or change the motif
+  formula [name]       Show or change the formula, and set up the figure for it
+  get <key>            Print one setting
+  set <key> <value>    Change one setting
+  pause | play | toggle
+  seed [n]             Draw a new figure; omit n for a random one
+  outputs              List the audio outputs, and which are playing
+  spectrum [secs]      Watch what the sound actually does to the figure
+  render [theme]       Re-render the still frame the picker shows
+  reset                Restore every default
+  edit                 Open the settings file in $EDITOR""")
+
+
+def main(argv):
+    cmd = argv[0] if argv else "show"
+    d = load()
+    motif = motif_of(d)
+    section = d.setdefault(motif, dict(MOTIFS[motif]["defaults"]))
+
+    if cmd in ("-h", "--help", "help"):
+        usage()
+
+    elif cmd == "show":
+        print(json.dumps(d, indent=2))
+
+    elif cmd == "figures":
+        for name, m in MOTIFS.items():
+            mark = "*" if name == motif else " "
+            print(f"{mark} {name:8s} {m['blurb']}")
+            for f, blurb in m["formulas"].items():
+                cur = "*" if (name == motif and section.get("formula") == f) else " "
+                print(f"   {cur} {f:14s} {blurb}")
+
+    elif cmd == "motif":
+        if len(argv) < 2:
+            print(motif); return 0
+        if argv[1] not in MOTIFS:
+            print(f"omathematic: unknown motif '{argv[1]}' (try: omathematic figures)", file=sys.stderr)
+            return 1
+        d["motif"] = argv[1]
+        save(d)
+        print(f"motif = {argv[1]}")
+
+    elif cmd == "formula":
+        if len(argv) < 2:
+            print(section.get("formula", "")); return 0
+        name = argv[1]
+        # Look in every motif, so naming a formula also switches to its motif.
+        for mname, m in MOTIFS.items():
+            if name in m["formulas"]:
+                d["motif"] = mname
+                sec = d.setdefault(mname, dict(m["defaults"]))
+                sec["formula"] = name
+                # Each figure reads best from its own setup; carry it over.
+                sec.update(m["presets"].get(name, {}))
+                save(d)
+                print(f"motif = {mname}, formula = {name}")
+                return 0
+        print(f"omathematic: unknown formula '{name}' (try: omathematic figures)", file=sys.stderr)
+        return 1
+
+    elif cmd == "get":
+        if len(argv) < 2:
+            print("omathematic: get needs a key", file=sys.stderr); return 1
+        k = argv[1]
+        # The file only holds what has been written to it, so a setting added
+        # since it was last saved is absent without being unknown. Fall through
+        # to the defaults the way the shell does.
+        if k in section:
+            v = section[k]
+        elif k in d:
+            v = d[k]
+        elif k in MOTIFS[motif]["defaults"]:
+            v = MOTIFS[motif]["defaults"][k]
+        elif k in SHARED:
+            v = SHARED[k]
+        else:
+            print(f"omathematic: unknown setting '{k}'", file=sys.stderr); return 1
+        print(json.dumps(v) if isinstance(v, bool) else v)
+
+    elif cmd == "set":
+        if len(argv) < 3:
+            print("omathematic: set needs a key and a value", file=sys.stderr); return 1
+        k = argv[1]
+        if k in MOTIFS[motif]["defaults"]:
+            target = section
+        elif k in SHARED:
+            target = d
+        else:
+            print(f"omathematic: '{k}' is not a setting of motif '{motif}'", file=sys.stderr)
+            return 1
+
+        default = MOTIFS[motif]["defaults"].get(k, SHARED.get(k))
+        v, problem = coerce(k, argv[2], default)
+        if problem:
+            print(f"omathematic: {problem}", file=sys.stderr)
+            return 1
+
+        if k == "motif" and v not in MOTIFS:
+            print(f"omathematic: unknown motif '{v}' (try: omathematic figures)", file=sys.stderr)
+            return 1
+        if k == "formula" and v not in MOTIFS[motif]["formulas"]:
+            print(f"omathematic: '{v}' is not a formula of motif '{motif}' "
+                  f"(try: omathematic figures)", file=sys.stderr)
+            return 1
+
+        target[k] = v
+        save(d)
+        print(f"{k} = {json.dumps(v) if isinstance(v, bool) else v}")
+
+    elif cmd in ("pause", "play", "toggle"):
+        d["paused"] = (cmd == "pause") if cmd != "toggle" else not d.get("paused", False)
+        save(d)
+        print("paused" if d["paused"] else "playing")
+
+    elif cmd == "seed":
+        if len(argv) > 1:
+            try:
+                section["seed"] = float(argv[1])
+            except ValueError:
+                print(f"omathematic: seed is a number, not '{argv[1]}'", file=sys.stderr)
+                return 1
+        else:
+            section["seed"] = round(random.random() * 1000, 2)
+        save(d)
+        print(f"seed = {section['seed']}")
+
+    elif cmd == "outputs":
+        subprocess.run(["bash", "-c",
+            "pactl list short sources 2>/dev/null | "
+            "awk -F'\\t' '$2 ~ /\\.monitor$/ {n=split($0,f,\"\\t\"); printf \"  %-58s %s\\n\", $2, f[n]}'"])
+
+    elif cmd == "spectrum":
+        try:
+            secs = float(argv[1]) if len(argv) > 1 else 12.0
+        except ValueError:
+            print(f"omathematic: spectrum takes seconds, not '{argv[1]}'", file=sys.stderr)
+            return 1
+        # Whatever the wallpaper is pinned to, so what this prints is what the
+        # figure is actually being driven by.
+        pinned = d.get("audioSource", SHARED["audioSource"])
+        return spectrum(secs, None if pinned in ("all", "default") else pinned)
+
+    elif cmd == "render":
+        os.execvp("omathematic-render", ["omathematic-render"] + argv[1:])
+
+    elif cmd == "reset":
+        if os.path.exists(CONFIG):
+            os.replace(CONFIG, CONFIG + ".bak")
+        save(defaults())
+        print("restored defaults (previous file kept as .bak)")
+
+    elif cmd == "edit":
+        os.execvp(os.environ.get("EDITOR", "vi"), [os.environ.get("EDITOR", "vi"), CONFIG])
+
+    else:
+        print(f"omathematic: unknown command '{cmd}'", file=sys.stderr)
+        usage()
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,203 @@
+#!/usr/bin/env python3
+"""Render the still frame that stands in for the live wallpaper, in one theme's
+colours, into that theme's user background directory.
+
+The live wallpaper reads the active theme's colours by itself. This exists so
+the wallpaper is *selectable* under every theme -- the picker only offers files
+that exist under ~/.config/omarchy/backgrounds/<theme>/ -- and so the picker's
+thumbnail and the frame a crossfade lands on match what you are about to see.
+
+Nothing about the figure is decided here. The settings file and the theme's
+colors.toml are handed to the wallpaper's own QML, which draws the frame with
+the same renderers, the same shaders and the same colours the shell uses. This
+file only says which theme and where to put the result.
+
+    omathematic-render            # the active theme
+    omathematic-render nord       # one theme
+    omathematic-render --all      # every installed theme
+
+    --out PATH        write here instead of into the theme's background dir
+    --size WxH        default 2560x1440
+    --settings PATH   read these settings instead of the live ones
+"""
+import json, os, subprocess, sys, tempfile, zlib
+
+HOME = os.path.expanduser("~")
+PLUGIN = f"{HOME}/.config/omarchy/plugins/fernando.omathematic-backgrounds"
+TEMPLATE = f"{PLUGIN}/render/Still.qml.in"
+CONFIG = f"{HOME}/.config/omarchy/omathematic-backgrounds.json"
+BGDIR = f"{HOME}/.config/omarchy/backgrounds"
+QML = "/usr/lib/qt6/bin/qml"
+SIZE = (2560, 1440)
+TIMEOUT = 40
+
+
+def read(path, default=""):
+    try:
+        with open(path) as fh:
+            return fh.read()
+    except OSError:
+        return default
+
+
+def theme_colors_path(slug):
+    for root in (f"{HOME}/.config/omarchy/themes", "/usr/share/omarchy/themes"):
+        path = f"{root}/{slug}/colors.toml"
+        if os.path.isfile(path):
+            return path
+    return ""
+
+
+def looks_drawn(path):
+    """Did the render actually draw a figure, or only its background?
+
+    A frame that is one flat wash is what a broken renderer produces, and it is
+    worth telling apart from a frame that merely has a lot of dark in it. The
+    test is how hard the picture was to compress: PNG stores the difference
+    between neighbouring pixels, so a smooth gradient is nearly all zeroes and
+    packs down about eight hundred to one, while any of these figures -- a wire
+    surface, a tunnel, a hundred line segments -- lands between a hundred and
+    two hundred to one. Reconstructing the pixels to measure them properly
+    takes a pure-python filter pass over fifteen megabytes, which is half a
+    minute a theme; this reads two headers.
+    """
+    try:
+        raw = open(path, "rb").read()
+    except OSError:
+        return False
+    if raw[:8] != b"\x89PNG\r\n\x1a\n":
+        return False
+
+    pos, pixels, packed = 8, 0, 0
+    while pos + 8 <= len(raw):
+        length = int.from_bytes(raw[pos:pos + 4], "big")
+        kind = raw[pos + 4:pos + 8]
+        if kind == b"IHDR":
+            body = raw[pos + 8:pos + 8 + length]
+            width = int.from_bytes(body[0:4], "big")
+            height = int.from_bytes(body[4:8], "big")
+            channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}.get(body[9], 0)
+            if body[8] != 8 or channels < 3:
+                return True      # not a form this test understands; do not judge it
+            pixels = width * height * channels
+        elif kind == b"IDAT":
+            packed += length
+        elif kind == b"IEND":
+            break
+        pos += length + 12
+
+    if not (pixels and packed):
+        return False
+    return pixels / packed < 400.0
+
+
+def render(slug, out=None, size=SIZE, config=None):
+    colors = theme_colors_path(slug)
+    if not colors:
+        print(f"omathematic-render: no colors.toml for '{slug}'", file=sys.stderr)
+        return False
+
+    if out is None:
+        out = f"{BGDIR}/{slug}/omathematic.png"
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+
+    # Drawn beside the target and moved onto it, never written in place. The
+    # shell has this very file open as the still layer under the wallpaper and
+    # reloads it the moment it changes, so writing it in place hands it a
+    # half-written PNG -- "libpng error: Read Error", and a wallpaper with a
+    # hole in it until something touches the file again. os.replace on the same
+    # directory is atomic, so the shell only ever sees a whole frame.
+    draft = f"{out}.new-{os.getpid()}"
+
+    text = read(TEMPLATE)
+    if not text:
+        print(f"omathematic-render: missing {TEMPLATE}", file=sys.stderr)
+        return False
+
+    # json.dumps is a JavaScript string literal, which is what the template
+    # wants: the settings and the theme cross over as text and are parsed by
+    # the wallpaper's own code on the other side.
+    for key, value in (("@W@", str(size[0])), ("@H@", str(size[1])),
+                       ("@OUT@", draft),
+                       ("@SETTINGS@", json.dumps(read(config or CONFIG, "{}"))),
+                       ("@COLORS@", json.dumps(read(colors)))):
+        text = text.replace(key, value)
+
+    # The generated file must sit where the template did, so its relative
+    # imports still resolve.
+    tmp = tempfile.NamedTemporaryFile("w", dir=f"{PLUGIN}/render",
+                                      suffix=".qml", delete=False)
+    tmp.write(text)
+    tmp.close()
+
+    try:
+        subprocess.run([QML, tmp.name], stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=TIMEOUT)
+    except subprocess.TimeoutExpired:
+        print(f"omathematic-render: '{slug}' timed out", file=sys.stderr)
+        return False
+    finally:
+        os.unlink(tmp.name)
+
+    try:
+        if not os.path.isfile(draft):
+            print(f"omathematic-render: nothing drawn for '{slug}'", file=sys.stderr)
+            return False
+        if not looks_drawn(draft):
+            print(f"omathematic-render: '{slug}' came out blank", file=sys.stderr)
+            return False
+        os.replace(draft, out)
+    finally:
+        if os.path.exists(draft):
+            os.unlink(draft)
+
+    print(f"{slug}: {out}")
+    return True
+
+
+def installed_themes():
+    seen = []
+    for root in (f"{HOME}/.config/omarchy/themes", "/usr/share/omarchy/themes"):
+        if os.path.isdir(root):
+            for name in sorted(os.listdir(root)):
+                if name not in seen and os.path.isfile(f"{root}/{name}/colors.toml"):
+                    seen.append(name)
+    return seen
+
+
+def current_theme():
+    return read(f"{HOME}/.local/state/omarchy/current/theme.name").strip()
+
+
+def main(argv):
+    out, size, config = None, SIZE, None
+    args = []
+    i = 0
+    while i < len(argv):
+        if argv[i] == "--out" and i + 1 < len(argv):
+            out = argv[i + 1]; i += 2
+        elif argv[i] == "--settings" and i + 1 < len(argv):
+            config = argv[i + 1]; i += 2
+        elif argv[i] == "--size" and i + 1 < len(argv):
+            try:
+                w, h = argv[i + 1].lower().split("x")
+                size = (int(w), int(h))
+            except ValueError:
+                print(f"omathematic-render: bad size '{argv[i + 1]}'", file=sys.stderr)
+                return 1
+            i += 2
+        else:
+            args.append(argv[i]); i += 1
+
+    if args and args[0] == "--all":
+        return 0 if all([render(t, config=config) for t in installed_themes()]) else 1
+
+    slug = args[0] if args else current_theme()
+    if not slug:
+        print("omathematic-render: no theme given and none active", file=sys.stderr)
+        return 1
+    return 0 if render(slug, out, size, config) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

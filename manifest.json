@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.fer2d2.omathematic-backgrounds",
+  "name": "omathematic-backgrounds",
+  "version": "4.0.0",
+  "author": "Fernando Moro",
+  "license": "MIT",
+  "homepage": "https://github.com/fer2d2/omathematic-backgrounds",
+  "description": "An animated mathematical wallpaper that listens to what you play",
+  "kinds": ["service", "bar-widget"],
+  "entryPoints": { "service": "Background.qml", "barWidget": "Panel.qml" },
+  "barWidget": {
+    "displayName": "omathematic-backgrounds",
+    "description": "Pick the wallpaper's figure and tune it: motif, formula, sound, colour",
+    "category": "Appearance",
+    "defaultSection": "right",
+    "allowMultiple": false
+  },
+  "omarchy": { "clonedFrom": "omarchy.background" }
+}

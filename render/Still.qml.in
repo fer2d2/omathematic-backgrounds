@@ -1,0 +1,129 @@
+import QtQuick
+import QtQuick.Window
+import "../" as Fig
+import "../settings.js" as Config
+import "../palette.js" as Palette
+
+// The still frame that stands in for the live wallpaper: the picker's
+// thumbnail, and the image a crossfade lands on.
+//
+// It draws the figure with the wallpaper's own renderers, at t = 0, with no
+// sound. Nothing about the picture is worked out twice -- this file holds no
+// formula, no shader and no colour of its own -- because the last time it did,
+// the wallpaper moved to a two-pass shader and the still frame quietly went on
+// rendering with the old one, leaving every theme's thumbnail an empty
+// gradient.
+//
+// It runs under plain `qml`, where none of Quickshell exists, so the settings
+// and the theme arrive as text substituted in rather than through the
+// FileViews the shell uses. Both are then read by exactly the code the shell
+// reads them with.
+Window {
+  id: win
+
+  // Small on purpose. The frame is grabbed from the item and not from the
+  // window, so the window only has to exist; anything bigger is a flash of
+  // wallpaper across the desktop on every theme change.
+  width: 2
+  height: 2
+  visible: true
+  color: "black"
+  title: "omathematic-render"
+
+  QtObject {
+    id: stillSettings
+    readonly property var values: Config.merge(@SETTINGS@)
+    readonly property string motif: Config.motifOf(values)
+    function num(key)  { return Config.num(values, motif, key) }
+    function str(key)  { return Config.str(values, motif, key) }
+    function flag(key) { return Config.flag(values, motif, key) }
+  }
+
+  QtObject {
+    id: stillPalette
+    readonly property bool themed: stillSettings.str("palette") === "theme"
+    readonly property var stops: Palette.derive(Palette.parse(@COLORS@), stillSettings.num("dim"), {
+      "background": themed ? "" : stillSettings.str("background"),
+      "left":       themed ? "" : stillSettings.str("left"),
+      "right":      themed ? "" : stillSettings.str("right")
+    })
+    function tint(c) { return Qt.rgba(c[0], c[1], c[2], 1) }
+    readonly property color tintBase:  tint(stops.base)
+    readonly property color tintLeft:  tint(stops.left)
+    readonly property color tintRight: tint(stops.right)
+    readonly property color tintFar:   tint(stops.far)
+    readonly property color tintClose: tint(stops.close)
+  }
+
+  // Never started. It fills in the figure's opening state and stops there,
+  // which is the moment the wallpaper itself begins from.
+  Fig.FigureDriver {
+    id: stillDriver
+    settings: stillSettings
+    running: false
+  }
+
+  Item {
+    id: holder
+    width: @W@
+    height: @H@
+
+    Loader {
+      anchors.fill: parent
+      sourceComponent: stillSettings.motif === "lines" ? lineFigure
+                     : stillSettings.motif === "tunnel" ? tunnelFigure
+                     : waveFigure
+    }
+
+    Component {
+      id: waveFigure
+      Fig.Field { running: true; driver: stillDriver; settings: stillSettings; palette: stillPalette }
+    }
+
+    Component {
+      id: lineFigure
+      Fig.LineField { running: true; driver: stillDriver; settings: stillSettings; palette: stillPalette }
+    }
+
+    Component {
+      id: tunnelFigure
+      Fig.Tunnel { running: true; driver: stillDriver; settings: stillSettings; palette: stillPalette }
+    }
+  }
+
+  // The figures are told to keep up with the driver, and the driver is then
+  // moved to its opening state and left there -- the same state the wallpaper
+  // itself starts from. Doing it from here rather than leaving it to the
+  // driver's own construction is what guarantees the figures exist to hear
+  // about it.
+  Component.onCompleted: stillDriver.reset()
+
+  // Two passes means one of them writes a texture the other reads, so the
+  // first grab can catch the second pass reading a texture that has not been
+  // filled in yet. Take one and throw it away; save the next.
+  property int grabs: 0
+
+  Timer {
+    interval: 250
+    running: true
+    repeat: true
+    onTriggered: {
+      win.grabs += 1
+      var ok = holder.grabToImage(function (result) {
+        if (win.grabs > 1) {
+          result.saveToFile("@OUT@")
+          Qt.callLater(Qt.quit)
+        }
+      }, Qt.size(@W@, @H@))
+      if (!ok && win.grabs > 8) Qt.quit()
+    }
+  }
+
+  // Never hang: a render that has not happened in ten seconds is not going to.
+  Timer {
+    interval: 10000
+    running: true
+    repeat: false
+    onTriggered: Qt.quit()
+  }
+}

@@ -1,0 +1,30 @@
+#!/bin/bash
+# Keep the animated wallpaper available -- and selected -- under every theme.
+#
+# The live wallpaper already reads the active theme's colours by itself. What
+# this does is make it *selectable*: the picker only offers files that exist
+# under ~/.config/omarchy/backgrounds/<theme>/, so each theme needs its own
+# still frame. That frame is also what the crossfade lands on, so it is
+# rendered in the new theme's colours rather than copied.
+#
+# Set keepOnThemeChange to false in omathematic-backgrounds.json to stop it
+# re-selecting itself.
+
+set -euo pipefail
+
+THEME="${1:-$(cat "$HOME/.local/state/omarchy/current/theme.name" 2>/dev/null || true)}"
+[[ -n $THEME ]] || exit 0
+
+CONFIG="$HOME/.config/omarchy/omathematic-backgrounds.json"
+RENDER="$HOME/.local/bin/omathematic-render"
+TARGET="$HOME/.config/omarchy/backgrounds/$THEME/omathematic.png"
+
+[[ -x $RENDER ]] || exit 0
+"$RENDER" "$THEME" >/dev/null 2>&1 || exit 0
+[[ -f $TARGET ]] || exit 0
+
+keep=$(jq -r 'if has("keepOnThemeChange") then .keepOnThemeChange else true end' \
+  "$CONFIG" 2>/dev/null || echo true)
+[[ $keep == "true" ]] || exit 0
+
+omarchy-theme-bg-set "$TARGET" >/dev/null 2>&1 || true
