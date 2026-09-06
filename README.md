@@ -26,8 +26,9 @@ animation without opening anything.*
 
 ![The panel: transport, the three motifs, the formulas, the figure's sliders and the sound and colour controls](docs/screenshots/panel.png)
 
-*The panel: play/pause, a new figure, the three motifs, the current motif's formulas, its own
-sliders, and the sound and colour settings shared by all of them.*
+*The top of the panel: play/pause, a new figure, the three motifs and the current motif's
+formulas. It scrolls on to that motif's own sliders and to the sound and colour settings shared
+by all of them.*
 
 ![The panel before the wallpaper is set up](docs/screenshots/not-set-up.png)
 
